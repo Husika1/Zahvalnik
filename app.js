@@ -204,8 +204,9 @@ function vPost() {
   <section><h2>Kopija zapisa</h2><p>Zapisi postoje samo na ovom telefonu. Povremeno sačuvaj kopiju, najbolje na Google Drive.</p><p>${b ? `Zadnja kopija: ${nice(iso(new Date(b.at)), true)}` : 'Još nema sačuvane kopije.'}</p>
   ${canShare() ? `<button class="main" data-a="share" ${db.length + un.length ? '' : 'disabled'}>Pošalji kopiju na Drive</button><button class="second" data-a="down" ${db.length + un.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>` : `<button class="main" data-a="down" ${db.length + un.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>`}
   <label class="second" tabindex="0" role="button">Vrati zapise iz kopije<input type="file" id="imp" accept=".txt,.json,text/plain,application/json" hidden></label></section>
-  <section><h2>Ažuriranje</h2><p>Verzija ${APP_VERSION}${updMsg ? '. ' + esc(updMsg) : ''}</p>
-  ${upd ? `<p>${upd.notes.map(esc).join('<br>')}</p><button class="main" data-a="update">Ažuriraj na ${esc(upd.version)}</button>` : '<button class="second" data-a="check">Provjeri ažuriranje</button>'}</section></div>`;
+  <section><h2>Ažuriranje</h2><p>Tvoja verzija: ${APP_VERSION}${updMsg ? '<br>' + esc(updMsg) : ''}</p>
+  ${upd ? `<div class="new"><b>Novo: ${esc(upd.name ? upd.name + ' ' : '')}${esc(upd.version)}</b>${upd.notes.map(esc).join('<br>')}</div>` : ''}
+  <button class="main" data-a="update">Ažuriraj aplikaciju</button><button class="second" data-a="check">Provjeri ažuriranje</button></section></div>`;
 }
 
 /* ---------- kopija ---------- */
@@ -299,20 +300,23 @@ async function checkUpdate(manual) {
   lastCheck = Date.now();
   try {
     const v = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.json());
-    upd = newer(v.version, window.APP_VERSION) ? { version: v.version, notes: v.notes || [] } : null;
-    updMsg = upd ? '' : manual ? 'Imaš najnoviju.' : updMsg;
+    upd = newer(v.version, window.APP_VERSION) ? { version: v.version, name: v.name || '', notes: v.notes || [] } : null;
+    updMsg = upd ? '' : manual ? 'Imaš najnoviju verziju.' : updMsg;
     if (upd && reg) reg.update().catch(() => {});
   } catch (_) { if (manual) updMsg = 'Nema interneta, pokušaj kasnije.'; }
   if (!ed && q === null) render();
 }
 function swap(w) { if (applying) return; applying = true; navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); w.postMessage('skipWaiting'); }
 async function applyUpdate() {
-  finish(false); toast('Ažuriram…');
+  finish(false); toast('Provjeravam…');
+  await checkUpdate(true);
+  if (!upd) { toast(updMsg); return; }
+  toast(`Ažuriram na ${upd.version}…`);
   if (!reg) { location.reload(); return; }
   await reg.update().catch(() => {});
   if (reg.waiting) return swap(reg.waiting);
   const w = reg.installing;
-  if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && reg.waiting) swap(reg.waiting); });
+  if (w) w.addEventListener('statechange', () => { if (w.state === 'installed') swap(w); else if (w.state === 'redundant' && !applying) toast('Ažuriranje nije uspjelo. Pokušaj ponovo.'); });
   else { toast('Nova verzija još nije spremna. Pokušaj za minutu.'); }
 }
 if ('serviceWorker' in navigator) {

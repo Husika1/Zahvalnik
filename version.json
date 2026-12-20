@@ -1,6 +1,8 @@
 {
   "version": "1.1.0",
+  "name": "Urađeno",
   "notes": [
-    "Novi tab Urađeno: svaku večer upiši šta si taj dan uradio, po datumima"
+    "Novi tab u koji svaku večer upišeš šta si taj dan uradio, po datumima.",
+    "Dugme Ažuriraj aplikaciju u Postavkama."
   ]
 }
