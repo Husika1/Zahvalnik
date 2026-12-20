@@ -1,5 +1,5 @@
 /* Zahvalnik: rad bez interneta */
-const V = '1.0.0';
+const V = '1.1.0';
 const CACHE = 'zahvalnik-' + V;
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'fonts/bricolage-latin.woff2', 'fonts/bricolage-latin-ext.woff2',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/favicon.png', 'icons/apple-touch-icon.png'];

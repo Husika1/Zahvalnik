@@ -39,6 +39,16 @@ body.typing #nav{display:none}
 .mem{display:block;width:100%;text-align:left;margin-top:26px;font-size:17px;line-height:1.4;color:var(--ink2);overflow-wrap:anywhere}
 .mem b{display:block;color:var(--ink);font-weight:700}
 
+/* Urađeno */
+.hero.dark{background:var(--ink);color:#fff;padding-bottom:12px}
+.pick{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 0}.pick p{padding:0;text-align:center}.pick button[disabled]{opacity:.3}
+.tick{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}.tick svg{width:16px;height:16px;stroke-width:2.800}
+.done .entry{display:flex;gap:12px;align-items:flex-start}.done .entry span{min-width:0;flex:1}
+.done .edit{display:grid;grid-template-columns:26px 1fr;column-gap:12px}.done .edit .del{grid-column:2;justify-self:start}
+.past{margin-top:34px}.past h2{font-size:24px;font-weight:700;letter-spacing:-.01em}.past h3{font-size:17px;font-weight:700;margin-top:20px;padding-bottom:2px}
+.past .entry{font-size:18px;padding:9px 0}.past .list li{border:0}.past .edit textarea{font-size:18px}
+.past .second,.set .second{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:26px;box-shadow:inset 0 0 0 2px var(--ink);font-size:17px;font-weight:650;margin-top:16px;cursor:pointer}
+
 /* Dani */
 .mh{display:flex;align-items:center;justify-content:space-between;margin:8px -12px 10px 0}
 .mh h1{font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.02em}

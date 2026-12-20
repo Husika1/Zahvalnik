@@ -1,7 +1,7 @@
 /* Zahvalnik: svi zapisi ostaju u ovom telefonu (localStorage). */
 'use strict';
 (() => {
-const KEY = 'zahvalnik_v1', BKEY = 'zahvalnik_backup';
+const KEY = 'zahvalnik_v1', UKEY = 'zahvalnik_uradjeno_v1', BKEY = 'zahvalnik_backup';
 const MON = ['januar','februar','mart','april','maj','juni','juli','avgust','septembar','oktobar','novembar','decembar'];
 const LOK = ['januaru','februaru','martu','aprilu','maju','junu','julu','avgustu','septembru','oktobru','novembru','decembru'];
 const DAY = ['Nedjelja','Ponedjeljak','Utorak','Srijeda','Četvrtak','Petak','Subota'];
@@ -31,20 +31,23 @@ const pl = (n) => (n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 1
 /* ---------- podaci ---------- */
 const valid = (e) => e && typeof e.id === 'string' && typeof e.text === 'string' && e.text.trim() &&
   typeof e.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.date) && iso(D(e.date)) === e.date;
-function load() {
-  const raw = localStorage.getItem(KEY);
+function load(key) {
+  const raw = localStorage.getItem(key);
   if (!raw) return [];
   try { const a = JSON.parse(raw).entries; if (Array.isArray(a)) return a.filter(valid); } catch (_) {}
-  localStorage.setItem(KEY + '_osteceno_' + Date.now(), raw); // nikad ne gazi nečitljive podatke
+  localStorage.setItem(key + '_osteceno_' + Date.now(), raw); // nikad ne gazi nečitljive podatke
   return [];
 }
-let db = load();
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ app: 'zahvalnik', v: 1, entries: db })); return true; }
+let db = load(KEY);     // zahvale
+let un = load(UKEY);    // urađeno
+const get = (k) => (k === 'u' ? un : db);
+const put = (k, a) => { if (k === 'u') un = a; else db = a; };
+function save(k) {
+  try { localStorage.setItem(k === 'u' ? UKEY : KEY, JSON.stringify({ app: 'zahvalnik', v: 1, entries: get(k) })); return true; }
   catch (_) { toast('Zapis nije sačuvan jer je memorija preglednika puna.'); return false; }
 }
 const sorted = (a) => a.slice().sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.at - y.at));
-const ofDay = (d) => sorted(db.filter((e) => e.date === d));
+const ofDay = (d, k) => sorted(get(k).filter((e) => e.date === d));
 const ofMonth = (ym) => db.filter((e) => e.date.startsWith(ym));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -58,12 +61,12 @@ function toast(msg, label, fn) {
 }
 
 /* ---------- pisanje: svako slovo se odmah čuva ---------- */
-let ed = null;      // { id, date, orig, isNew }
+let ed = null;      // { id, date, orig, k }
 let lateRender;
-function openEdit(date, id) {
+function openEdit(date, id, k) {
   finish(false);
-  const old = id && db.find((e) => e.id === id);
-  ed = { id: id || newId(), date, orig: old ? { ...old } : null };
+  const old = id && get(k).find((e) => e.id === id);
+  ed = { id: id || newId(), date, k, orig: old ? { ...old } : null };
   render();
   const t = $('textarea'); if (!t) return;
   grow(t); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
@@ -71,45 +74,47 @@ function openEdit(date, id) {
 }
 const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 function typed(val) {
-  const text = val.replace(/\s*\n\s*/g, ' ');
-  const e = db.find((x) => x.id === ed.id);
-  if (!text.trim()) db = db.filter((x) => x.id !== ed.id);
+  const text = val.replace(/\s*\n\s*/g, ' '), k = ed.k;
+  const e = get(k).find((x) => x.id === ed.id);
+  if (!text.trim()) put(k, get(k).filter((x) => x.id !== ed.id));
   else if (e) e.text = text;
-  else db.push({ ...(ed.orig || { id: ed.id, date: ed.date, at: Date.now() }), text });
-  save();
+  else get(k).push({ ...(ed.orig || { id: ed.id, date: ed.date, at: Date.now() }), text });
+  save(k);
 }
 function finish(draw = true) {
   if (!ed) return;
   const was = ed; ed = null; clearTimeout(lateRender);
-  const e = db.find((x) => x.id === was.id);
-  if (e && e.text !== e.text.trim()) { e.text = e.text.trim(); save(); }
-  if (!e && was.orig) undoToast(was.orig);
+  const e = get(was.k).find((x) => x.id === was.id);
+  if (e && e.text !== e.text.trim()) { e.text = e.text.trim(); save(was.k); }
+  if (!e && was.orig) undoToast(was.orig, was.k);
   if (e && !was.orig) {
-    const total = db.length;
-    if (isGoal(total)) toast(`Ovo ti je ${total}. zahvala ukupno. Bravo!`);
-    else if (was.date !== today()) toast(`${ofMonth(was.date.slice(0, 7)).length}. zahvala u ${lok(was.date)}`);
+    if (was.k !== 'u') {
+      const total = db.length;
+      if (isGoal(total)) toast(`Ovo ti je ${total}. zahvala ukupno. Bravo!`);
+      else if (was.date !== today()) toast(`${ofMonth(was.date.slice(0, 7)).length}. zahvala u ${lok(was.date)}`);
+    }
     navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {});
   }
   if (draw) render();
 }
-function undoToast(orig) {
-  toast('Zapis je obrisan.', 'Vrati', () => { if (!db.some((x) => x.id === orig.id)) db.push(orig); save(); if (!ed) render(); });
+function undoToast(orig, k) {
+  toast('Zapis je obrisan.', 'Vrati', () => { if (!get(k).some((x) => x.id === orig.id)) get(k).push(orig); save(k); if (!ed) render(); });
 }
 function removeEntry() {
-  const e = (ed.orig) || db.find((x) => x.id === ed.id);
-  db = db.filter((x) => x.id !== ed.id); save(); ed = null;
-  if (e) undoToast(e);
+  const k = ed.k, e = ed.orig || get(k).find((x) => x.id === ed.id);
+  put(k, get(k).filter((x) => x.id !== ed.id)); save(k); ed = null;
+  if (e) undoToast(e, k);
   render();
 }
-function listHTML(date, last) {
-  const a = ofDay(date);
-  const box = (txt) => `<li class="edit"><textarea rows="1" maxlength="1000" enterkeyhint="done" aria-label="Zahvala" placeholder="Zahvalan sam na…">${esc(txt)}</textarea><button class="del" data-a="del">Obriši</button></li>`;
-  let h = a.map((e) => (ed && ed.id === e.id ? box(e.text) : `<li><button class="entry" data-a="edit" data-id="${esc(e.id)}" data-date="${date}" aria-label="Uredi: ${esc(e.text)}">${esc(e.text)}</button></li>`)).join('');
-  if (ed && ed.date === date && !a.some((e) => e.id === ed.id)) h += box('');
-  return h ? `<ul class="list${last ? ' last' : ''}">${h}</ul>` : '';
+function listHTML(date, last, k = 'z') {
+  const a = ofDay(date, k), u = k === 'u', tick = u ? `<i class="tick" style="background:${color(date)}">${ic('check')}</i>` : '';
+  const box = (txt) => `<li class="edit">${tick}<textarea rows="1" maxlength="1000" enterkeyhint="done" aria-label="${u ? 'Urađeno' : 'Zahvala'}" placeholder="${u ? 'Danas sam…' : 'Zahvalan sam na…'}">${esc(txt)}</textarea><button class="del" data-a="del">Obriši</button></li>`;
+  let h = a.map((e) => (ed && ed.id === e.id ? box(e.text) : `<li><button class="entry" data-a="edit" data-k="${k}" data-id="${esc(e.id)}" data-date="${date}" aria-label="Uredi: ${esc(e.text)}">${tick}<span>${esc(e.text)}</span></button></li>`)).join('');
+  if (ed && ed.k === k && ed.date === date && !a.some((e) => e.id === ed.id)) h += box('');
+  return h ? `<ul class="list${last ? ' last' : ''}${u ? ' done' : ''}">${h}</ul>` : '';
 }
-const addBtn = (date) => (ed ? `<button class="main" data-a="done">${ic('check')}Gotovo</button>`
-  : `<button class="main" data-a="add" data-date="${date}">${ic('plus')}${ofDay(date).length ? 'Dodaj još nešto' : 'Dodaj zahvalu'}</button>`);
+const addBtn = (date, k = 'z') => (ed ? `<button class="main" data-a="done">${ic('check')}Gotovo</button>`
+  : `<button class="main" data-a="add" data-k="${k}" data-date="${date}">${ic('plus')}${ofDay(date, k).length ? 'Dodaj još nešto' : k === 'u' ? 'Upiši šta si uradio' : 'Dodaj zahvalu'}</button>`);
 
 /* ---------- sjećanje ---------- */
 function memory(t) {
@@ -128,7 +133,7 @@ const nextGoal = (n) => [10, 25, 50, 100, 150, 200, 250, 300, 400, 500].find((g)
 const isGoal = (n) => n > 0 && nextGoal(n - 1) === n;
 
 /* ---------- ekrani ---------- */
-const needBackup = () => { const b = JSON.parse(localStorage.getItem(BKEY) || 'null'); return db.length >= 15 && (!b || (Date.now() - b.at > 30 * 864e5 && db.length > b.n)); };
+const needBackup = () => { const b = JSON.parse(localStorage.getItem(BKEY) || 'null'); const n = db.length + un.length; return n >= 15 && (!b || (Date.now() - b.at > 30 * 864e5 && n > b.n)); };
 const setBtn = () => `<a class="ic${needBackup() || upd ? ' dot' : ''}" href="#/postavke" aria-label="Postavke">${ic('gear')}</a>`;
 
 function vDanas() {
@@ -180,21 +185,33 @@ function vZbir() {
   ${total ? `<div class="sum"><b>Ukupno ${total}</b><span>još ${nextGoal(total) - total} do ${nextGoal(total)}</span></div>` : ''}</div>`;
 }
 
+/* ---------- urađeno: pisanje za dan + prethodni dani po datumima ---------- */
+let uDay = null, uMax = 30;
+function vUradjeno() {
+  const t = today(), d = uDay && uDay < t ? uDay : t, isT = d === t;
+  const days = [...new Set(un.map((e) => e.date))].filter((x) => x < d).sort().reverse();
+  return `<div class="hero dark"><div class="top"><span>Urađeno</span></div><h1>${isT ? 'Šta sam danas uradio?' : 'Šta sam uradio tog dana?'}</h1>
+  <div class="pick"><button class="ic" data-a="uprev" aria-label="Dan ranije">${ic('l')}</button><p>${nice(d, d.slice(0, 4) !== t.slice(0, 4))}</p><button class="ic" data-a="unext" ${isT ? 'disabled' : ''} aria-label="Dan kasnije">${ic('r')}</button></div></div>
+  <div class="body">${listHTML(d, false, 'u') || `<p class="hint">${isT ? 'Upiši sve što si danas uspio da uradiš, jedno po jedno.' : 'Za ovaj dan još nema zapisa.'}</p>`}${addBtn(d, 'u')}
+  ${days.length ? `<section class="past"><h2>Prethodni dani</h2>${days.slice(0, uMax).map((x) => `<h3>${nice(x, x.slice(0, 4) !== t.slice(0, 4))}</h3>${listHTML(x, true, 'u')}`).join('')}${days.length > uMax ? '<button class="second" data-a="umore">Prikaži starije</button>' : ''}</section>` : ''}</div>`;
+}
+const uMove = (n) => { finish(false); const t = today(), x = D(uDay || t); x.setDate(x.getDate() + n); uDay = iso(x) >= t ? null : iso(x); render(); };
+
 let updMsg = '';
 function vPost() {
   const b = JSON.parse(localStorage.getItem(BKEY) || 'null');
   return `<div class="top back"><button class="ic" data-a="back" aria-label="Nazad">${ic('l')}</button><span>Postavke</span></div><div class="body set">
   <section><h2>Kopija zapisa</h2><p>Zapisi postoje samo na ovom telefonu. Povremeno sačuvaj kopiju, najbolje na Google Drive.</p><p>${b ? `Zadnja kopija: ${nice(iso(new Date(b.at)), true)}` : 'Još nema sačuvane kopije.'}</p>
-  ${canShare() ? `<button class="main" data-a="share" ${db.length ? '' : 'disabled'}>Pošalji kopiju na Drive</button><button class="second" data-a="down" ${db.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>` : `<button class="main" data-a="down" ${db.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>`}
+  ${canShare() ? `<button class="main" data-a="share" ${db.length + un.length ? '' : 'disabled'}>Pošalji kopiju na Drive</button><button class="second" data-a="down" ${db.length + un.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>` : `<button class="main" data-a="down" ${db.length + un.length ? '' : 'disabled'}>Sačuvaj kopiju na telefon</button>`}
   <label class="second" tabindex="0" role="button">Vrati zapise iz kopije<input type="file" id="imp" accept=".txt,.json,text/plain,application/json" hidden></label></section>
   <section><h2>Ažuriranje</h2><p>Verzija ${APP_VERSION}${updMsg ? '. ' + esc(updMsg) : ''}</p>
   ${upd ? `<p>${upd.notes.map(esc).join('<br>')}</p><button class="main" data-a="update">Ažuriraj na ${esc(upd.version)}</button>` : '<button class="second" data-a="check">Provjeri ažuriranje</button>'}</section></div>`;
 }
 
 /* ---------- kopija ---------- */
-const backupFile = () => new File([JSON.stringify({ app: 'zahvalnik', v: 1, izvezeno: new Date().toISOString(), entries: sorted(db) }, null, 1)], `Zahvalnik ${today()}.txt`, { type: 'text/plain' });
+const backupFile = () => new File([JSON.stringify({ app: 'zahvalnik', v: 1, izvezeno: new Date().toISOString(), entries: sorted(db), uradjeno: sorted(un) }, null, 1)], `Zahvalnik ${today()}.txt`, { type: 'text/plain' });
 function canShare() { try { return !!navigator.canShare && navigator.canShare({ files: [new File(['a'], 'a.txt', { type: 'text/plain' })] }); } catch (_) { return false; } }
-const backedUp = () => { localStorage.setItem(BKEY, JSON.stringify({ at: Date.now(), n: db.length })); render(); };
+const backedUp = () => { localStorage.setItem(BKEY, JSON.stringify({ at: Date.now(), n: db.length + un.length })); render(); };
 function download() {
   const f = backupFile(), a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000); backedUp(); toast('Kopija je u folderu Preuzimanja.');
@@ -204,13 +221,19 @@ async function shareCopy() {
   catch (e) { if (e.name !== 'AbortError') toast('Slanje nije uspjelo. Sačuvaj kopiju na telefon.'); }
 }
 async function importCopy(file) {
-  let a;
-  try { const j = JSON.parse(await file.text()); if (j.app !== 'zahvalnik' || !Array.isArray(j.entries)) throw 0; a = j.entries.filter(valid); }
+  let z, u;
+  try { const j = JSON.parse(await file.text()); if (j.app !== 'zahvalnik' || !Array.isArray(j.entries)) throw 0; z = j.entries.filter(valid); u = (Array.isArray(j.uradjeno) ? j.uradjeno : []).filter(valid); }
   catch (_) { toast('Ovo nije kopija Zahvalnika. Izaberi fajl „Zahvalnik … .txt“.'); return; }
-  const have = new Set(db.map((e) => e.id)), add = a.filter((e) => !have.has(e.id) && have.add(e.id)).map((e) => ({ id: e.id, date: e.date, at: +e.at || 0, text: e.text.trim().slice(0, 1000) }));
-  const before = db; db = db.concat(add);
-  if (!save()) { db = before; return; }
-  render(); toast(add.length ? `Vraćeno zapisa: ${add.length}` : 'Svi zapisi iz kopije su već ovdje.');
+  let n = 0;
+  for (const [k, a] of [['z', z], ['u', u]]) {
+    const before = get(k), have = new Set(before.map((e) => e.id));
+    const add = a.filter((e) => !have.has(e.id) && have.add(e.id)).map((e) => ({ id: e.id, date: e.date, at: +e.at || 0, text: e.text.trim().slice(0, 1000) }));
+    if (!add.length) continue;
+    put(k, before.concat(add));
+    if (!save(k)) { put(k, before); render(); return; }
+    n += add.length;
+  }
+  render(); toast(n ? `Vraćeno zapisa: ${n}` : 'Svi zapisi iz kopije su već ovdje.');
 }
 
 /* ---------- crtanje i navigacija ---------- */
@@ -222,16 +245,18 @@ function render() {
   if (r === 'dani' && arg && arg !== shown.split('/')[1]) { month = arg.slice(0, 7); sel = arg.length === 10 ? arg : null; q = null; }
   if (r !== 'dani') { q = null; }
   if (r === 'dani' && !arg && shown.split('/')[0] !== 'dani') { month = sel = null; }
+  if (r !== 'uradjeno') { uDay = null; uMax = 30; }
   const moved = shown.split('/')[0] !== r; shown = arg ? r + '/' + arg : r;
-  view.innerHTML = r === 'dani' ? vDani() : r === 'zbir' ? vZbir() : r === 'postavke' ? vPost() : vDanas();
+  view.innerHTML = r === 'dani' ? vDani() : r === 'zbir' ? vZbir() : r === 'uradjeno' ? vUradjeno() : r === 'postavke' ? vPost() : vDanas();
   document.body.classList.toggle('typing', !!ed);
-  document.querySelectorAll('#nav a').forEach((a) => { const on = a.hash === '#/' + r || (a.hash === '#/danas' && !['dani', 'zbir', 'postavke'].includes(r)); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  $('meta[name=theme-color]').content = ['dani', 'zbir', 'postavke'].includes(r) ? '#ffffff' : COL[new Date().getDay()];
+  document.querySelectorAll('#nav a').forEach((a) => { const on = a.hash === '#/' + r || (a.hash === '#/danas' && !['dani', 'zbir', 'postavke', 'uradjeno'].includes(r)); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $('meta[name=theme-color]').content = r === 'uradjeno' ? '#15171c' : ['dani', 'zbir', 'postavke', 'uradjeno'].includes(r) ? '#ffffff' : COL[new Date().getDay()];
   if (moved) scrollTo(0, 0);
 }
 addEventListener('hashchange', () => { finish(false); render(); });
 const ACT = {
-  add: (b) => openEdit(b.dataset.date), edit: (b) => openEdit(b.dataset.date, b.dataset.id), done: () => finish(), del: removeEntry,
+  add: (b) => openEdit(b.dataset.date, null, b.dataset.k), edit: (b) => openEdit(b.dataset.date, b.dataset.id, b.dataset.k),
+  uprev: () => uMove(-1), unext: () => uMove(1), umore: () => { uMax += 60; render(); }, done: () => finish(), del: removeEntry,
   day: (b) => { finish(false); sel = b.dataset.date; render(); },
   prev: () => { finish(false); month = addM(month, -1); sel = null; render(); }, next: () => { finish(false); month = addM(month, 1); sel = null; render(); },
   openq: () => { finish(false); q = ''; render(); $('#q').focus(); }, closeq: () => { q = null; render(); },
@@ -260,9 +285,9 @@ view.addEventListener('focusout', (e) => {
   lateRender = setTimeout(() => { if (ed && ed.id === id && document.hasFocus() && document.activeElement !== $('textarea')) finish(); }, 250);
 });
 view.addEventListener('change', (e) => { if (e.target.id === 'imp' && e.target.files[0]) { importCopy(e.target.files[0]); e.target.value = ''; } });
-addEventListener('storage', (e) => { if (e.key === KEY && !ed) { db = load(); render(); } });
+addEventListener('storage', (e) => { if ((e.key === KEY || e.key === UKEY) && !ed) { db = load(KEY); un = load(UKEY); render(); } });
 let lastDay = today();
-const wake = () => { if (document.hidden) return; if (today() !== lastDay && !ed) { lastDay = today(); month = sel = null; render(); } checkUpdate(false); };
+const wake = () => { if (document.hidden) return; if (today() !== lastDay && !ed) { lastDay = today(); month = sel = uDay = null; render(); } checkUpdate(false); };
 document.addEventListener('visibilitychange', wake);
 setInterval(() => { if (!document.hidden && today() !== lastDay && !ed) { lastDay = today(); render(); } }, 30000);
 
